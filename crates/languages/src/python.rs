@@ -1189,6 +1189,7 @@ impl ToolchainLister for PythonToolchainProvider {
         project_env: Option<HashMap<String, String>>,
         fs: &dyn Fs,
     ) -> ToolchainList {
+        log::warn!("[ZED-PYTHON-DEBUG] list() called: worktree_root={:?}, subroot_relative_path={:?}", worktree_root, subroot_relative_path);
         let env = project_env.unwrap_or_default();
         let environment = EnvironmentApi::from_env(&env);
         let locators = pet::locators::create_locators(
@@ -1215,6 +1216,7 @@ impl ToolchainLister for PythonToolchainProvider {
                 })
                 .collect(),
         );
+        log::warn!("[ZED-PYTHON-DEBUG] workspace_directories={:?}", config.workspace_directories);
         for locator in locators.iter() {
             locator.configure(&config);
         }
@@ -1226,6 +1228,11 @@ impl ToolchainLister for PythonToolchainProvider {
             .environments
             .lock()
             .map_or(Vec::new(), |mut guard| std::mem::take(&mut guard));
+
+        log::warn!("[ZED-PYTHON-DEBUG] pet returned {} environments:", toolchains.len());
+        for (i, tc) in toolchains.iter().enumerate() {
+            log::warn!("[ZED-PYTHON-DEBUG]   [{}] kind={:?} name={:?} exe={:?} prefix={:?}", i, tc.kind, tc.name, tc.executable, tc.prefix);
+        }
 
         let wr = worktree_root;
         let wr_venv = get_worktree_venv_declaration(&wr).await;
@@ -1321,6 +1328,7 @@ impl ToolchainLister for PythonToolchainProvider {
         env: Option<HashMap<String, String>>,
         fs: &dyn Fs,
     ) -> anyhow::Result<Toolchain> {
+        log::warn!("[ZED-PYTHON-DEBUG] resolve() called with path={:?}", path);
         let env = env.unwrap_or_default();
         let environment = EnvironmentApi::from_env(&env);
         let locators = pet::locators::create_locators(
@@ -1328,12 +1336,20 @@ impl ToolchainLister for PythonToolchainProvider {
             Arc::new(pet_poetry::Poetry::from(&environment)),
             &environment,
         );
-        let toolchain = pet::resolve::resolve_environment(&path, &locators, &environment)
+        let resolved = pet::resolve::resolve_environment(&path, &locators, &environment);
+        log::warn!("[ZED-PYTHON-DEBUG] resolve_environment returned: is_some={}", resolved.is_some());
+        if let Some(ref r) = resolved {
+            log::warn!("[ZED-PYTHON-DEBUG]   discovered: kind={:?} name={:?} exe={:?}", r.discovered.kind, r.discovered.name, r.discovered.executable);
+            if let Some(ref res) = r.resolved {
+                log::warn!("[ZED-PYTHON-DEBUG]   resolved: kind={:?} name={:?} exe={:?}", res.kind, res.name, res.executable);
+            }
+        }
+        let toolchain = resolved
             .context("Could not find a virtual environment in provided path")?;
         let venv = toolchain.resolved.unwrap_or(toolchain.discovered);
-        venv_to_toolchain(venv, fs)
-            .await
-            .context("Could not convert a venv into a toolchain")
+        let result = venv_to_toolchain(venv, fs).await;
+        log::warn!("[ZED-PYTHON-DEBUG] venv_to_toolchain returned: is_some={}", result.is_some());
+        result.context("Could not convert a venv into a toolchain")
     }
 
     fn activation_script(
@@ -1452,6 +1468,7 @@ impl ToolchainLister for PythonToolchainProvider {
 }
 
 async fn venv_to_toolchain(venv: PythonEnvironment, fs: &dyn Fs) -> Option<Toolchain> {
+    log::warn!("[ZED-PYTHON-DEBUG] venv_to_toolchain: kind={:?} name={:?} exe={:?} prefix={:?} version={:?}", venv.kind, venv.name, venv.executable, venv.prefix, venv.version);
     let mut name = String::from("Python");
     if let Some(ref version) = venv.version {
         _ = write!(name, " {version}");

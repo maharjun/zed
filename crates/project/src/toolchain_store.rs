@@ -157,7 +157,8 @@ impl ToolchainStore {
         language_name: LanguageName,
         cx: &mut Context<Self>,
     ) -> Task<Result<Toolchain>> {
-        debug_assert!(abs_path.is_absolute());
+        // Remote (WSL/SSH) paths like "/home/..." appear non-absolute on Windows.
+        debug_assert!(abs_path.is_absolute() || abs_path.starts_with("/"));
         match &self.mode {
             ToolchainStoreInner::Local(local) => local.update(cx, |this, cx| {
                 this.resolve_toolchain(abs_path, language_name, cx)

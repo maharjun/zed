@@ -7,9 +7,9 @@ use editor::Editor;
 use futures::channel::oneshot;
 use fuzzy::{StringMatch, StringMatchCandidate, match_strings};
 use gpui::{
-    Action, Animation, AnimationExt, App, Context, DismissEvent, Entity, EventEmitter, FocusHandle,
-    Focusable, KeyContext, ParentElement, Render, Styled, Subscription, Task, WeakEntity, Window,
-    actions, pulsating_between,
+    Action, Animation, AnimationExt, AnyWindowHandle, App, Context, DismissEvent, Entity,
+    EventEmitter, FocusHandle, Focusable, KeyContext, ParentElement, Render, Styled, Subscription,
+    Task, WeakEntity, Window, actions, pulsating_between,
 };
 use language::{Language, LanguageName, Toolchain, ToolchainScope};
 use open_path_prompt::OpenPathDelegate;
@@ -123,20 +123,18 @@ impl AddToolchainState {
             let window_handle = window.window_handle();
             Self {
                 state: AddState::Path {
-                    _subscription: cx.subscribe(&picker, move |_, _, _: &DismissEvent, cx| {
-                        if let Some(toolchain_selector) = weak_toolchain_selector.upgrade() {
-                            window_handle
-                                .update(cx, |_, window, cx| {
-                                    toolchain_selector.update(cx, |this, cx| {
-                                        this.cancel(&menu::Cancel, window, cx);
-                                    });
-                                })
-                                .ok();
-                        }
-                    }),
+                    // DismissEvent is not subscribed here; wait_for_path handles both the
+                    // path-confirmed and picker-dismissed cases via the oneshot channel.
+                    _subscription: cx.subscribe(&picker, |_, _, _: &DismissEvent, _| {}),
                     picker,
                     error: None,
-                    input_state: Self::wait_for_path(rx, window, cx),
+                    input_state: Self::wait_for_path(
+                        rx,
+                        weak_toolchain_selector,
+                        window_handle,
+                        window,
+                        cx,
+                    ),
                 },
                 project,
                 language_name,
@@ -245,7 +243,13 @@ impl AddToolchainState {
                                 *picker = Picker::uniform_list(delegate, window, cx);
                                 picker.set_query(path.to_string_lossy().as_ref(), window, cx);
                             });
-                            *input_state = Self::wait_for_path(rx, window, cx);
+                            *input_state = Self::wait_for_path(
+                                rx,
+                                this.weak.clone(),
+                                window.window_handle(),
+                                window,
+                                cx,
+                            );
                             this.focus_handle(cx).focus(window, cx);
                         }
                     });
@@ -298,6 +302,8 @@ impl AddToolchainState {
 
     fn wait_for_path(
         rx: oneshot::Receiver<Option<Vec<PathBuf>>>,
+        weak_toolchain_selector: WeakEntity<ToolchainSelector>,
+        window_handle: AnyWindowHandle,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> PathInputState {
@@ -308,25 +314,40 @@ impl AddToolchainState {
                 let path = result
                     .into_iter()
                     .flat_map(|paths| paths.into_iter())
-                    .next()?;
-                this.update_in(cx, |this, window, cx| {
-                    if let AddState::Path {
-                        input_state, error, ..
-                    } = &mut this.state
-                        && matches!(input_state, PathInputState::WaitingForPath(_))
-                    {
-                        error.take();
-                        *input_state = Self::resolve_path(
-                            path,
-                            this.root_path.clone(),
-                            this.language_name.clone(),
-                            this.project.clone(),
-                            window,
-                            cx,
-                        );
+                    .next();
+
+                if let Some(path) = path {
+                    this.update_in(cx, |this, window, cx| {
+                        if let AddState::Path {
+                            input_state, error, ..
+                        } = &mut this.state
+                            && matches!(input_state, PathInputState::WaitingForPath(_))
+                        {
+                            error.take();
+                            *input_state = Self::resolve_path(
+                                path,
+                                this.root_path.clone(),
+                                this.language_name.clone(),
+                                this.project.clone(),
+                                window,
+                                cx,
+                            );
+                        }
+                    })
+                    .ok()?;
+                } else {
+                    // Picker was dismissed without selecting a path (e.g. Escape).
+                    // Cancel back to the search state.
+                    if let Some(toolchain_selector) = weak_toolchain_selector.upgrade() {
+                        window_handle
+                            .update(cx, |_, window, cx| {
+                                toolchain_selector.update(cx, |this, cx| {
+                                    this.cancel(&menu::Cancel, window, cx);
+                                });
+                            })
+                            .ok();
                     }
-                })
-                .ok()?;
+                }
                 Some(())
             })
             .await;
