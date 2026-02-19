@@ -869,10 +869,12 @@ impl RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
         let executor = self.executor.clone();
         let working_directory = self.working_directory();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
         let output: SharedString = self
             .executor
             .spawn(async move {
-                GitBinary::new(git_binary_path, working_directory?, executor)
+                GitBinary::new(git_binary_path, working_directory?, git_dir, common_dir, executor)
                     .run(["help", "-a"])
                     .await
             })
@@ -914,9 +916,12 @@ pub async fn get_git_committer(cx: &AsyncApp) -> GitCommitter {
             None
         };
 
+    let home_dir = paths::home_dir().clone();
     let git = GitBinary::new(
         git_binary_path.unwrap_or(PathBuf::from("git")),
-        paths::home_dir().clone(),
+        home_dir.clone(),
+        home_dir.clone(),
+        home_dir,
         cx.background_executor().clone(),
     );
 
@@ -1604,6 +1609,8 @@ impl GitRepository for RealGitRepository {
         let working_directory = self.working_directory();
         let git_binary_path = self.any_git_binary_path.clone();
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
         let branch = self.executor.spawn(async move {
             let repo = repo.lock();
             let branch = if let Ok(branch) = repo.find_branch(&name, BranchType::Local) {
@@ -1638,7 +1645,7 @@ impl GitRepository for RealGitRepository {
         self.executor
             .spawn(async move {
                 let branch = branch.await?;
-                GitBinary::new(git_binary_path, working_directory?, executor)
+                GitBinary::new(git_binary_path, working_directory?, git_dir, common_dir, executor)
                     .run(&["checkout", &branch])
                     .await?;
                 anyhow::Ok(())
@@ -1654,6 +1661,8 @@ impl GitRepository for RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
         let working_directory = self.working_directory();
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
 
         self.executor
             .spawn(async move {
@@ -1664,7 +1673,7 @@ impl GitRepository for RealGitRepository {
                     args.push(&base_branch_str);
                 }
 
-                GitBinary::new(git_binary_path, working_directory?, executor)
+                GitBinary::new(git_binary_path, working_directory?, git_dir, common_dir, executor)
                     .run(&args)
                     .await?;
                 anyhow::Ok(())
@@ -1676,10 +1685,12 @@ impl GitRepository for RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
         let working_directory = self.working_directory();
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
 
         self.executor
             .spawn(async move {
-                GitBinary::new(git_binary_path, working_directory?, executor)
+                GitBinary::new(git_binary_path, working_directory?, git_dir, common_dir, executor)
                     .run(&["branch", "-m", &branch, &new_name])
                     .await?;
                 anyhow::Ok(())
@@ -1691,10 +1702,12 @@ impl GitRepository for RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
         let working_directory = self.working_directory();
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
 
         self.executor
             .spawn(async move {
-                GitBinary::new(git_binary_path, working_directory?, executor)
+                GitBinary::new(git_binary_path, working_directory?, git_dir, common_dir, executor)
                     .run(&["branch", "-d", &name])
                     .await?;
                 anyhow::Ok(())
@@ -2336,11 +2349,14 @@ impl GitRepository for RealGitRepository {
         let working_directory = self.working_directory();
         let git_binary_path = self.any_git_binary_path.clone();
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
         self.executor
             .spawn(async move {
                 let working_directory = working_directory?;
-                let mut git = GitBinary::new(git_binary_path, working_directory.clone(), executor)
-                    .envs(checkpoint_author_envs());
+                let mut git =
+                    GitBinary::new(git_binary_path, working_directory.clone(), git_dir, common_dir, executor)
+                        .envs(checkpoint_author_envs());
                 git.with_temp_index(async |git| {
                     let head_sha = git.run(&["rev-parse", "HEAD"]).await.ok();
                     let mut excludes = exclude_files(git).await?;
@@ -2370,11 +2386,13 @@ impl GitRepository for RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
 
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
         self.executor
             .spawn(async move {
                 let working_directory = working_directory?;
 
-                let git = GitBinary::new(git_binary_path, working_directory, executor);
+                let git = GitBinary::new(git_binary_path, working_directory, git_dir, common_dir, executor);
                 git.run(&[
                     "restore",
                     "--source",
@@ -2409,10 +2427,12 @@ impl GitRepository for RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
 
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
         self.executor
             .spawn(async move {
                 let working_directory = working_directory?;
-                let git = GitBinary::new(git_binary_path, working_directory, executor);
+                let git = GitBinary::new(git_binary_path, working_directory, git_dir, common_dir, executor);
                 let result = git
                     .run(&[
                         "diff-tree",
@@ -2447,10 +2467,12 @@ impl GitRepository for RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
 
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
         self.executor
             .spawn(async move {
                 let working_directory = working_directory?;
-                let git = GitBinary::new(git_binary_path, working_directory, executor);
+                let git = GitBinary::new(git_binary_path, working_directory, git_dir, common_dir, executor);
                 git.run(&[
                     "diff",
                     "--find-renames",
@@ -2471,10 +2493,12 @@ impl GitRepository for RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
 
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
         self.executor
             .spawn(async move {
                 let working_directory = working_directory?;
-                let git = GitBinary::new(git_binary_path, working_directory, executor);
+                let git = GitBinary::new(git_binary_path, working_directory, git_dir, common_dir, executor);
 
                 let strip_prefix = if include_remote_name {
                     "refs/remotes/"
@@ -2528,6 +2552,8 @@ impl GitRepository for RealGitRepository {
         let repository = self.repository.clone();
         let git_binary_path = self.any_git_binary_path.clone();
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
         let help_output = self.any_git_binary_help_output();
 
         // Note: Do not spawn these commands on the background thread, as this causes some git hooks to hang.
@@ -2559,7 +2585,7 @@ impl GitRepository for RealGitRepository {
                 return Ok(());
             }
 
-            let git = GitBinary::new(git_binary_path, working_directory, executor)
+            let git = GitBinary::new(git_binary_path, working_directory, git_dir, common_dir, executor)
                 .envs(HashMap::clone(&env));
             git.run(&["hook", "run", "--ignore-missing", hook.as_str()])
                 .await?;
@@ -2577,10 +2603,12 @@ impl GitRepository for RealGitRepository {
         let git_binary_path = self.any_git_binary_path.clone();
         let working_directory = self.working_directory();
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
 
         async move {
             let working_directory = working_directory?;
-            let git = GitBinary::new(git_binary_path, working_directory, executor);
+            let git = GitBinary::new(git_binary_path, working_directory, git_dir, common_dir, executor);
 
             let mut command = git.build_command([
                 "log",
@@ -2639,12 +2667,14 @@ impl GitRepository for RealGitRepository {
             .working_directory()
             .map_err(|_| anyhow!("no working directory"))?;
         let executor = self.executor.clone();
+        let git_dir = self.path();
+        let common_dir = self.main_repository_path();
 
         let (request_tx, request_rx) = smol::channel::bounded::<CommitDataRequest>(64);
 
         let task = self.executor.spawn(async move {
             if let Err(error) =
-                run_commit_data_reader(git_binary_path, working_directory, executor, request_rx)
+                run_commit_data_reader(git_binary_path, working_directory, git_dir, common_dir, executor, request_rx)
                     .await
             {
                 log::error!("commit data reader failed: {error:?}");
@@ -2661,10 +2691,12 @@ impl GitRepository for RealGitRepository {
 async fn run_commit_data_reader(
     git_binary_path: PathBuf,
     working_directory: PathBuf,
+    git_dir: PathBuf,
+    common_dir: PathBuf,
     executor: BackgroundExecutor,
     request_rx: smol::channel::Receiver<CommitDataRequest>,
 ) -> Result<()> {
-    let git = GitBinary::new(git_binary_path, working_directory, executor);
+    let git = GitBinary::new(git_binary_path, working_directory, git_dir, common_dir, executor);
     let mut process = git
         .build_command(["--no-optional-locks", "cat-file", "--batch"])
         .stdin(Stdio::piped())
@@ -2843,6 +2875,8 @@ async fn exclude_files(git: &GitBinary) -> Result<GitExcludeOverride> {
 struct GitBinary {
     git_binary_path: PathBuf,
     working_directory: PathBuf,
+    git_dir: PathBuf,
+    common_dir: PathBuf,
     executor: BackgroundExecutor,
     index_file_path: Option<PathBuf>,
     envs: HashMap<String, String>,
@@ -2852,11 +2886,15 @@ impl GitBinary {
     fn new(
         git_binary_path: PathBuf,
         working_directory: PathBuf,
+        git_dir: PathBuf,
+        common_dir: PathBuf,
         executor: BackgroundExecutor,
     ) -> Self {
         Self {
             git_binary_path,
             working_directory,
+            git_dir,
+            common_dir,
             executor,
             index_file_path: None,
             envs: HashMap::default(),
@@ -2901,12 +2939,9 @@ impl GitBinary {
 
         // Copy the default index file so that Git doesn't have to rebuild the
         // whole index from scratch. This might fail if this is an empty repository.
-        smol::fs::copy(
-            self.working_directory.join(".git").join("index"),
-            &index_file_path,
-        )
-        .await
-        .ok();
+        smol::fs::copy(self.git_dir.join("index"), &index_file_path)
+            .await
+            .ok();
 
         self.index_file_path = Some(index_file_path.clone());
         let result = f(self).await;
@@ -2920,19 +2955,13 @@ impl GitBinary {
     }
 
     pub async fn with_exclude_overrides(&self) -> Result<GitExcludeOverride> {
-        let path = self
-            .working_directory
-            .join(".git")
-            .join("info")
-            .join("exclude");
+        let path = self.common_dir.join("info").join("exclude");
 
         GitExcludeOverride::new(path).await
     }
 
     fn path_for_index_id(&self, id: Uuid) -> PathBuf {
-        self.working_directory
-            .join(".git")
-            .join(format!("index-{}.tmp", id))
+        self.git_dir.join(format!("index-{}.tmp", id))
     }
 
     pub async fn run<S>(&self, args: impl IntoIterator<Item = S>) -> Result<String>
@@ -3582,11 +3611,13 @@ mod tests {
             let working_directory = self.working_directory();
             let git_binary_path = self.any_git_binary_path.clone();
             let executor = self.executor.clone();
+            let git_dir = self.path();
+            let common_dir = self.main_repository_path();
             self.executor
                 .spawn(async move {
                     let git_binary_path = git_binary_path.clone();
                     let working_directory = working_directory?;
-                    let git = GitBinary::new(git_binary_path, working_directory, executor);
+                    let git = GitBinary::new(git_binary_path, working_directory, git_dir, common_dir, executor);
                     git.run(&["gc", "--prune"]).await?;
                     Ok(())
                 })
