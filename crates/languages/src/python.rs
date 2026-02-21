@@ -72,14 +72,21 @@ impl ManifestProvider for PyprojectTomlManifestProvider {
             delegate,
         }: ManifestQuery,
     ) -> Option<Arc<RelPath>> {
+        let mut first_pyproject = None;
         for path in path.ancestors().take(depth) {
-            let p = path.join(RelPath::unix("pyproject.toml").unwrap());
-            if delegate.exists(&p, Some(false)) {
+            if first_pyproject.is_none() {
+                let pyproject = path.join(RelPath::unix("pyproject.toml").unwrap());
+                if delegate.exists(&pyproject, Some(false)) {
+                    first_pyproject = Some(Arc::<RelPath>::from(path));
+                }
+            }
+            let pyrightconfig = path.join(RelPath::unix("pyrightconfig.json").unwrap());
+            if delegate.exists(&pyrightconfig, Some(false)) {
                 return Some(path.into());
             }
         }
 
-        None
+        first_pyproject
     }
 }
 
